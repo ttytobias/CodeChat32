@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeChat</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: #f0f2f5; height: 100vh; display: flex; flex-direction: column; }
+.screen { display: none; flex: 1; flex-direction: column; }
+.screen.active { display: flex; }
+header { background: #075e54; color: white; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; }
+header h1 { font-size: 1.2rem; }
+.container { max-width: 400px; margin: 40px auto; padding: 24px; background: white; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+input, button, select, textarea { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 1rem; }
+button { background: #128c7e; color: white; border: none; cursor: pointer; font-weight: 600; }
+button:hover { background: #0d6e5f; }
+button.secondary { background: #e0e0e0; color: #333; }
+button.danger { background: #e53935; }
+.main { display: flex; flex: 1; overflow: hidden; }
+.sidebar { width: 320px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+.sidebar-header { padding: 12px; background: #f0f2f5; display: flex; justify-content: space-between; align-items: center; }
+.contacts, .groups { flex: 1; overflow-y: auto; }
+.contact, .group { padding: 12px 16px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.contact:hover, .group:hover, .contact.active, .group.active { background: #f5f5f5; }
+.badge { background: #25d366; color: white; border-radius: 12px; padding: 2px 8px; font-size: 0.75rem; }
+.chat { flex: 1; display: flex; flex-direction: column; background: #e5ddd5; }
+.chat-header { background: #075e54; color: white; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; }
+.messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.message { max-width: 70%; padding: 8px 12px; border-radius: 8px; position: relative; }
+.message.own { background: #dcf8c6; align-self: flex-end; }
+.message.other { background: white; align-self: flex-start; }
+.message img, .message video { max-width: 100%; border-radius: 8px; margin-top: 4px; }
+.message .time { font-size: 0.7rem; color: #667; margin-top: 4px; }
+.message .delete-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.5); color: white; border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; display: none; cursor: pointer; }
+.message.own:hover .delete-btn { display: block; }
+.input-area { padding: 12px; background: #f0f2f5; display: flex; gap: 8px; align-items: flex-end; }
+.input-area textarea { flex: 1; resize: none; min-height: 44px; }
+.modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 100; }
+.modal.active { display: flex; }
+.modal-content { background: white; padding: 24px; border-radius: 12px; width: 90%; max-width: 400px; }
+.code-display { background: #e8f5e9; padding: 16px; text-align: center; border-radius: 8px; margin: 12px 0; font-size: 1.5rem; font-weight: bold; letter-spacing: 4px; }
+.emoji-picker { display: flex; flex-wrap: wrap; gap: 4px; max-height: 100px; overflow-y: auto; background: white; padding: 8px; border-radius: 8px; }
+.emoji-picker span { cursor: pointer; font-size: 1.2rem; padding: 4px; }
+@media (max-width: 600px) {
+  .sidebar { width: 100%; }
+  .chat { display: none; }
+  .chat.active { display: flex; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; }
+}
+</style>
+</head>
+<body>
+
+<div id="authScreen" class="screen active">
+  <div class="container">
+    <h2 id="authTitle">Login to CodeChat</h2>
+    <input type="text" id="username" placeholder="Username" autocomplete="username">
+    <input type="password" id="password" placeholder="Password" autocomplete="current-password">
+    <button onclick="handleAuth()">Login</button>
+    <button class="secondary" onclick="toggleAuthMode()">Need an account? Register</button>
+    <p id="authMsg" style="color: red; margin-top: 8px;"></p>
+  </div>
+</div>
+
+<div id="appScreen" class="screen">
+  <header>
+    <h1>CodeChat</h1>
+    <div>
+      <span id="userDisplay"></span>
+      <button onclick="logout()" style="width:auto; padding:6px 12px; margin-left:8px;">Logout</button>
+    </div>
+  </header>
+  <div class="main">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <strong>Your Code</strong>
+        <button onclick="showAddContact()" style="width:auto; padding:6px 10px;">+ Contact</button>
+        <button onclick="showCreateGroup()" style="width:auto; padding:6px 10px;">+ Group</button>
+      </div>
+      <div class="code-display" id="myCode"></div>
+      <div class="contacts" id="contactsList"></div>
+      <div style="padding:8px; background:#f0f2f5; font-weight:bold;">Groups</div>
+      <div class="groups" id="groupsList"></div>
+    </div>
+    <div class="chat" id="chatArea">
+      <div class="chat-header" id="chatHeader">Select a chat</div>
+      <div class="messages" id="messages"></div>
+      <div class="input-area" id="inputArea" style="display:none;">
+        <div>
+          <button type="button" onclick="toggleEmoji()" style="width:auto; padding:8px;">😀</button>
+          <input type="file" id="mediaInput" accept="image/*,video/*" style="display:none;" onchange="handleMedia(this)">
+          <button type="button" onclick="document.getElementById('mediaInput').click()" style="width:auto; padding:8px;">📎</button>
+        </div>
+        <textarea id="msgInput" placeholder="Type a message..." rows="1"></textarea>
+        <button onclick="sendMessage()" style="width:auto; padding:12px 16px;">Send</button>
+      </div>
+      <div id="emojiPicker" class="emoji-picker" style="display:none;"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modal" class="modal">
+  <div class="modal-content" id="modalContent"></div>
+</div>
+
+<script>
+let currentUser = null;
+let currentChat = null; // {type: 'dm'|'group', id: code or groupId}
+let isRegister = false;
+const emojis = ['😀','😂','😍','😎','👍','❤️','🔥','🎉','🙏','👏','🤔','😢','😮','💯','✨','🚀','⚽','🏀','🎮','📚'];
+
+function loadData() {
+  return {
+    users: JSON.parse(localStorage.getItem('cc_users') || '{}'),
+    dms: JSON.parse(localStorage.getItem('cc_dms') || '{}'),
+    groups: JSON.parse(localStorage.getItem('cc_groups') || '{}'),
+    contacts: JSON.parse(localStorage.getItem('cc_contacts') || '{}') // username -> [codes]
+  };
+}
+function saveData(data) {
+  localStorage.setItem('cc_users', JSON.stringify(data.users));
+  localStorage.setItem('cc_dms', JSON.stringify(data.dms));
+  localStorage.setItem('cc_groups', JSON.stringify(data.groups));
+  localStorage.setItem('cc_contacts', JSON.stringify(data.contacts));
+}
+
+function generateCode(users) {
+  let code;
+  do {
+    code = String(Math.floor(1000 + Math.random() * 9000));
+  } while (Object.values(users).some(u => u.code === code));
+  return code;
+}
+
+function toggleAuthMode() {
+  isRegister = !isRegister;
+  document.getElementById('authTitle').textContent = isRegister ? 'Register for CodeChat' : 'Login to CodeChat';
+  document.querySelector('#authScreen button.secondary').textContent = isRegister ? 'Have an account? Login' : 'Need an account? Register';
+  document.getElementById('authMsg').textContent = '';
+}
+
+function handleAuth() {
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+  const msg = document.getElementById('authMsg');
+  if (!username || !password) { msg.textContent = 'Please fill all fields'; return; }
+  const data = loadData();
+  if (isRegister) {
+    if (data.users[username]) { msg.textContent = 'Username taken'; return; }
+    const code = generateCode(data.users);
+    data.users[username] = { password, code, blocked: [] };
+    data.contacts[username] = [];
+    saveData(data);
+    msg.style.color = 'green';
+    msg.textContent = 'Registered! Your code is ' + code + '. Please login.';
+    isRegister = false;
+    toggleAuthMode();
+  } else {
+    if (!data.users[username] || data.users[username].password !== password) {
+      msg.textContent = 'Invalid username or password'; return;
+    }
+    currentUser = username;
+    document.getElementById('userDisplay').textContent = username;
+    document.getElementById('myCode').textContent = data.users[username].code;
+    document.getElementById('authScreen').classList.remove('active');
+    document.getElementById('appScreen').classList.add('active');
+    renderSidebar();
+  }
+}
+
+function logout() {
+  currentUser = null;
+  currentChat = null;
+  document.getElementById('appScreen').classList.remove('active');
+  document.getElementById('authScreen').classList.add('active');
+  document.getElementById('username').value = '';
+  document.getElementById('password').value = '';
+}
+
+function renderSidebar() {
+  const data = loadData();
+  const contactsList = document.getElementById('contactsList');
+  const groupsList = document.getElementById('groupsList');
+  contactsList.innerHTML = '';
+  groupsList.innerHTML = '';
+  const myContacts = data.contacts[currentUser] || [];
+  myContacts.forEach(code => {
+    const user = Object.entries(data.users).find(([_,u]) => u.code === code);
+    const name = user ? user[0] : 'Unknown';
+    const div = document.createElement('div');
+    div.className = 'contact';
+    div.innerHTML = `<span>${name} (${code})</span>`;
+    div.onclick = () => openDM(code);
+    contactsList.appendChild(div);
+  });
+  Object.entries(data.groups).forEach(([id, g]) => {
+    if (g.members.includes(data.users[currentUser].code)) {
+      const div = document.createElement('div');
+      div.className = 'group';
+      div.innerHTML = `<span>${g.name} (${g.members.length})</span>`;
+      div.onclick = () => openGroup(id);
+      groupsList.appendChild(div);
+    }
+  });
+}
+
+function openDM(code) {
+  currentChat = { type: 'dm', id: code };
+  document.getElementById('chatArea').classList.add('active');
+  const data = loadData();
+  const other = Object.entries(data.users).find(([_,u]) => u.code === code);
+  const name = other ? other[0] : code;
+  document.getElementById('chatHeader').innerHTML = `
+    ${name} <span style="font-size:0.8rem;opacity:0.8">(${code})</span>
+    <div>
+      <button onclick="toggleBlock('${code}')" style="width:auto;padding:4px 8px;font-size:0.8rem;">${data.users[currentUser].blocked.includes(code) ? 'Unblock' : 'Block'}</button>
+      <button onclick="deleteContact('${code}')" style="width:auto;padding:4px 8px;font-size:0.8rem;" class="danger">Delete</button>
+    </div>`;
+  document.getElementById('inputArea').style.display = 'flex';
+  loadMessages();
+}
+
+function openGroup(id) {
+  currentChat = { type: 'group', id };
+  document.getElementById('chatArea').classList.add('active');
+  const data = loadData();
+  const g = data.groups[id];
+  const isOwner = g.ownerCode === data.users[currentUser].code;
+  document.getElementById('chatHeader').innerHTML = `
+    ${g.name}
+    <div>
+      ${isOwner ? `<button onclick="renameGroup('${id}')" style="width:auto;padding:4px 8px;font-size:0.8rem;">Rename</button>` : ''}
+      <button onclick="manageGroup('${id}')" style="width:auto;padding:4px 8px;font-size:0.8rem;">Members</button>
+    </div>`;
+  document.getElementById('inputArea').style.display = 'flex';
+  loadMessages();
+}
+
+function loadMessages() {
+  const data = loadData();
+  const msgsDiv = document.getElementById('messages');
+  msgsDiv.innerHTML = '';
+  let messages = [];
+  if (currentChat.type === 'dm') {
+    const key = [data.users[currentUser].code, currentChat.id].sort().join('_');
+    messages = data.dms[key] || [];
+  } else {
+    messages = data.groups[currentChat.id]?.messages || [];
+  }
+  messages.forEach(m => {
+    if (m.deleted) return;
+    const isOwn = m.from === data.users[currentUser].code;
+    const div = document.createElement('div');
+    div.className = 'message ' + (isOwn ? 'own' : 'other');
+    let content = m.text ? `<div>${escapeHtml(m.text)}</div>` : '';
+    if (m.media) {
+      if (m.mediaType.startsWith('image')) content += `<img src="${m.media}">`;
+      else if (m.mediaType.startsWith('video')) content += `<video controls src="${m.media}" style="max-width:100%"></video>`;
+    }
+    content += `<div class="time">${new Date(m.time).toLocaleTimeString()}</div>`;
+    if (isOwn) content += `<button class="delete-btn" onclick="deleteMsg('${m.id}')">×</button>`;
+    div.innerHTML = content;
+    msgsDiv.appendChild(div);
+  });
+  msgsDiv.scrollTop = msgsDiv.scrollHeight;
+}
+
+function sendMessage() {
+  const text = document.getElementById('msgInput').value.trim();
+  const mediaInput = document.getElementById('mediaInput');
+  if (!text && !mediaInput.files.length) return;
+  const data = loadData();
+  const myCode = data.users[currentUser].code;
+  let media = null, mediaType = null;
+  if (mediaInput.files.length) {
+    const file = mediaInput.files[0];
+    if (file.size > 5 * 1024 * 1024) { alert('File too large (max 5MB)'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      media = reader.result;
+      mediaType = file.type;
+      doSend(text, media, mediaType);
+    };
+    reader.readAsDataURL(file);
+    mediaInput.value = '';
+    return;
+  }
+  doSend(text, null, null);
+}
+
+function doSend(text, media, mediaType) {
+  const data = loadData();
+  const myCode = data.users[currentUser].code;
+  const msg = {
+    id: Date.now().toString(),
+    from: myCode,
+    text: text || '',
+    media, mediaType,
+    time: Date.now(),
+    deleted: false
+  };
+  if (currentChat.type === 'dm') {
+    const otherCode = currentChat.id;
+    const otherUser = Object.values(data.users).find(u => u.code === otherCode);
+    if (otherUser && otherUser.blocked && otherUser.blocked.includes(myCode)) {
+      alert('Message not delivered (you are blocked)');
+      document.getElementById('msgInput').value = '';
+      return;
+    }
+    const key = [myCode, otherCode].sort().join('_');
+    if (!data.dms[key]) data.dms[key] = [];
+    data.dms[key].push(msg);
+  } else {
+    const g = data.groups[currentChat.id];
+    if (!g.messages) g.messages = [];
+    g.messages.push(msg);
+  }
+  saveData(data);
+  document.getElementById('msgInput').value = '';
+  loadMessages();
+  renderSidebar();
+}
+
+function deleteMsg(id) {
+  if (!confirm('Delete this message?')) return;
+  const data = loadData();
+  if (currentChat.type === 'dm') {
+    const key = [data.users[currentUser].code, currentChat.id].sort().join('_');
+    const msgs = data.dms[key] || [];
+    const m = msgs.find(x => x.id === id);
+    if (m && m.from === data.users[currentUser].code) m.deleted = true;
+  } else {
+    const msgs = data.groups[currentChat.id].messages || [];
+    const m = msgs.find(x => x.id === id);
+    if (m && m.from === data.users[currentUser].code) m.deleted = true;
+  }
+  saveData(data);
+  loadMessages();
+}
+
+function toggleBlock(code) {
+  const data = loadData();
+  const blocked = data.users[currentUser].blocked;
+  const idx = blocked.indexOf(code);
+  if (idx === -1) blocked.push(code);
+  else blocked.splice(idx, 1);
+  saveData(data);
+  openDM(code); // refresh header
+}
+
+function deleteContact(code) {
+  if (!confirm('Delete this contact? Messages will remain but contact is removed.')) return;
+  const data = loadData();
+  data.contacts[currentUser] = (data.contacts[currentUser] || []).filter(c => c !== code);
+  saveData(data);
+  currentChat = null;
+  document.getElementById('chatHeader').textContent = 'Select a chat';
+  document.getElementById('inputArea').style.display = 'none';
+  document.getElementById('messages').innerHTML = '';
+  renderSidebar();
+}
+
+function showAddContact() {
+  showModal(`
+    <h3>Add Contact by Code</h3>
+    <input id="addCode" placeholder="4-digit code">
+    <button onclick="addContact()">Add</button>
+    <button class="secondary" onclick="closeModal()">Cancel</button>
+  `);
+}
+
+function addContact() {
+  const code = document.getElementById('addCode').value.trim();
+  if (!/^\d{4}$/.test(code)) { alert('Enter a valid 4-digit code'); return; }
+  const data = loadData();
+  const exists = Object.values(data.users).some(u => u.code === code);
+  if (!exists) { alert('No user with that code'); return; }
+  if (code === data.users[currentUser].code) { alert('Cannot add yourself'); return; }
+  if (!data.contacts[currentUser]) data.contacts[currentUser] = [];
+  if (!data.contacts[currentUser].includes(code)) {
+    data.contacts[currentUser].push(code);
+    saveData(data);
+  }
+  closeModal();
+  renderSidebar();
+}
+
+function showCreateGroup() {
+  showModal(`
+    <h3>Create Group</h3>
+    <input id="groupName" placeholder="Group name">
+    <button onclick="createGroup()">Create</button>
+    <button class="secondary" onclick="closeModal()">Cancel</button>
+  `);
+}
+
+function createGroup() {
+  const name = document.getElementById('groupName').value.trim();
+  if (!name) { alert('Enter a name'); return; }
+  const data = loadData();
+  const id = 'g_' + Date.now();
+  const myCode = data.users[currentUser].code;
+  data.groups[id] = { name, ownerCode: myCode, members: [myCode], messages: [] };
+  saveData(data);
+  closeModal();
+  renderSidebar();
+  openGroup(id);
+  manageGroup(id); // immediately allow adding
+}
+
+function manageGroup(id) {
+  const data = loadData();
+  const g = data.groups[id];
+  const isOwner = g.ownerCode === data.users[currentUser].code;
+  let html = `<h3>Members (${g.members.length}/30)</h3><ul style="list-style:none;padding:0;">`;
+  g.members.forEach(code => {
+    const user = Object.entries(data.users).find(([_,u]) => u.code === code);
+    const name = user ? user[0] : code;
+    html += `<li style="padding:8px 0;border-bottom:1px solid #eee;display:flex;justify-content:space-between;">
+      ${name} (${code}) ${code === g.ownerCode ? '(Owner)' : ''}
+      ${isOwner && code !== g.ownerCode ? `<button onclick="removeMember('${id}','${code}')" class="danger" style="width:auto;padding:4px 8px;">Remove</button>` : ''}
+    </li>`;
+  });
+  html += `</ul>`;
+  if (isOwner && g.members.length < 30) {
+    html += `<input id="addMemberCode" placeholder="Add by 4-digit code">
+             <button onclick="addMember('${id}')">Add Member</button>`;
+  }
+  html += `<button class="secondary" onclick="closeModal()">Close</button>`;
+  showModal(html);
+}
+
+function addMember(id) {
+  const code = document.getElementById('addMemberCode').value.trim();
+  if (!/^\d{4}$/.test(code)) { alert('Invalid code'); return; }
+  const data = loadData();
+  const g = data.groups[id];
+  if (g.members.length >= 30) { alert('Group full (max 30)'); return; }
+  const exists = Object.values(data.users).some(u => u.code === code);
+  if (!exists) { alert('User not found'); return; }
+  if (!g.members.includes(code)) g.members.push(code);
+  saveData(data);
+  manageGroup(id);
+}
+
+function removeMember(id, code) {
+  if (!confirm('Remove this member?')) return;
+  const data = loadData();
+  const g = data.groups[id];
+  if (g.ownerCode !== data.users[currentUser].code) return;
+  g.members = g.members.filter(c => c !== code);
+  saveData(data);
+  manageGroup(id);
+  renderSidebar();
+}
+
+function renameGroup(id) {
+  const newName = prompt('New group name:');
+  if (!newName || !newName.trim()) return;
+  const data = loadData();
+  if (data.groups[id].ownerCode !== data.users[currentUser].code) return;
+  data.groups[id].name = newName.trim();
+  saveData(data);
+  openGroup(id);
+  renderSidebar();
+}
+
+function toggleEmoji() {
+  const picker = document.getElementById('emojiPicker');
+  if (picker.style.display === 'none') {
+    picker.innerHTML = emojis.map(e => `<span onclick="insertEmoji('${e}')">${e}</span>`).join('');
+    picker.style.display = 'flex';
+  } else {
+    picker.style.display = 'none';
+  }
+}
+function insertEmoji(e) {
+  const input = document.getElementById('msgInput');
+  input.value += e;
+  input.focus();
+}
+
+function handleMedia(input) {
+  // preview handled in send
+}
+
+function showModal(html) {
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modal').classList.add('active');
+}
+function closeModal() {
+  document.getElementById('modal').classList.remove('active');
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// Enter to send
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && document.getElementById('msgInput') === document.activeElement) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+</script>
+</body>
+</html>
